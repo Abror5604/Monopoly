@@ -19,7 +19,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     public void registerStompEndpoints(StompEndpointRegistry registry) {
         // This is the "Door" the browser knocks on to start the connection
         registry.addEndpoint("/ws")
-                .setAllowedOrigins("https://v0-monopoly-game-logic.vercel.app/") // Trust the React app
+                .setAllowedOrigins("https://v0-monopoly-game-logic.vercel.app")
                 .withSockJS(); // Enables fallback options for older browsers
     }
 }
