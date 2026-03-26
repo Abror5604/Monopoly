@@ -1,0 +1,877 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>RICHUP</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/sockjs-client/1.6.1/sockjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/stomp.js/2.3.3/stomp.min.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700;900&family=DM+Mono:wght@400;500&display=swap');
+
+:root {
+  --navy:  #0b0f1e;
+  --navy2: #111827;
+  --gold:  #c9a84c;
+  --gold2: #f0d080;
+  --ivory: #f5f0e8;
+  --baize: #1a4a2e;
+  --dim:   rgba(201,168,76,0.18);
+  --r:     6px;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
+
+body {
+  background: var(--navy);
+  color: var(--ivory);
+  font-family: 'DM Mono', monospace;
+  min-height: 100vh;
+  background-image:
+    radial-gradient(ellipse at 15% 10%, rgba(201,168,76,0.06) 0%, transparent 55%),
+    radial-gradient(ellipse at 85% 90%, rgba(26,74,46,0.18) 0%, transparent 55%);
+}
+
+/* ── HEADER ── */
+header {
+  text-align:center; padding:20px 0 8px;
+  border-bottom:1px solid var(--dim);
+  position:relative; z-index:10;
+}
+header h1 {
+  font-family:'Playfair Display',serif;
+  font-size:clamp(2rem,4vw,3.5rem);
+  font-weight:900; letter-spacing:.18em;
+  color:var(--gold);
+  text-shadow:0 0 40px rgba(201,168,76,.4);
+}
+header p { font-size:.65rem; letter-spacing:.3em; color:var(--gold2); opacity:.55; margin-top:3px; }
+
+/* ── BUTTONS ── */
+.btn {
+  font-family:'DM Mono',monospace; font-size:.78rem;
+  letter-spacing:.08em; padding:10px 20px;
+  border-radius:var(--r); border:none; cursor:pointer;
+  text-transform:uppercase; transition:all .18s; display:inline-block;
+}
+.btn-gold  { background:linear-gradient(135deg,var(--gold),var(--gold2)); color:var(--navy); }
+.btn-gold:hover  { transform:translateY(-1px); box-shadow:0 4px 20px rgba(201,168,76,.35); }
+.btn-outline { background:transparent; border:1px solid var(--gold); color:var(--gold); }
+.btn-outline:hover { background:var(--dim); }
+.btn-danger { background:rgba(192,57,43,.15); border:1px solid rgba(192,57,43,.5); color:#e74c3c; }
+.btn-danger:hover { background:rgba(192,57,43,.28); }
+.btn-green  { background:rgba(39,174,96,.15); border:1px solid rgba(39,174,96,.5); color:#27ae60; }
+.btn-green:hover { background:rgba(39,174,96,.28); }
+.btn:disabled { opacity:.3; cursor:not-allowed; transform:none !important; }
+
+/* ── LOBBY ── */
+#lobby {
+  max-width:520px; margin:50px auto;
+  background:rgba(17,24,39,.92);
+  border:1px solid var(--dim); border-radius:12px;
+  padding:36px; backdrop-filter:blur(8px);
+  box-shadow:0 0 60px rgba(201,168,76,.07), inset 0 1px 0 rgba(201,168,76,.1);
+  animation:fadeUp .5s ease both;
+}
+#lobby h2 {
+  font-family:'Playfair Display',serif; font-size:1.4rem;
+  color:var(--gold); margin-bottom:24px;
+  border-bottom:1px solid var(--dim); padding-bottom:12px; letter-spacing:.08em;
+}
+.player-row { display:flex; gap:10px; margin-bottom:9px; align-items:center; }
+.color-dot  { width:14px; height:14px; border-radius:50%; flex-shrink:0; }
+.player-row input {
+  flex:1; background:rgba(255,255,255,.04);
+  border:1px solid rgba(201,168,76,.25); border-radius:var(--r);
+  color:var(--ivory); font-family:'DM Mono',monospace; font-size:.84rem;
+  padding:9px 13px; outline:none; transition:border-color .2s;
+}
+.player-row input:focus { border-color:var(--gold); }
+.player-row input::placeholder { opacity:.3; }
+.lobby-hint { font-size:.68rem; color:var(--gold2); opacity:.5; margin:14px 0 22px; letter-spacing:.04em; }
+.lobby-actions { display:flex; gap:10px; flex-wrap:wrap; }
+
+/* ── GAME GRID ── */
+#game { display:none; max-width:1380px; margin:0 auto; padding:14px; }
+#game.visible {
+  display:grid;
+  grid-template-columns:210px 1fr 210px;
+  grid-template-rows:auto 1fr;
+  gap:14px;
+}
+
+/* ── PLAYER PANELS ── */
+.player-panel {
+  background:rgba(17,24,39,.88);
+  border:1px solid var(--dim); border-radius:10px;
+  padding:13px; backdrop-filter:blur(4px);
+}
+.panel-title {
+  font-family:'Playfair Display',serif; font-size:.8rem;
+  color:var(--gold); letter-spacing:.1em; text-transform:uppercase;
+  margin-bottom:11px;
+}
+.player-card {
+  padding:10px 11px; border-radius:var(--r);
+  border:1px solid rgba(255,255,255,.05);
+  margin-bottom:7px; transition:all .25s;
+  background:rgba(255,255,255,.02);
+  cursor:pointer;
+}
+.player-card:hover { border-color:rgba(201,168,76,.3); }
+.player-card.active {
+  border-color:var(--gold);
+  background:rgba(201,168,76,.07);
+  box-shadow:0 0 14px rgba(201,168,76,.12);
+}
+.player-card.bankrupt { opacity:.28; pointer-events:none; }
+.pc-top    { display:flex; align-items:center; gap:8px; margin-bottom:4px; }
+.pc-avatar {
+  width:22px; height:22px; border-radius:50%;
+  flex-shrink:0; display:flex; align-items:center; justify-content:center;
+  font-size:.65rem; font-weight:700; color:#fff;
+  box-shadow:0 1px 4px rgba(0,0,0,.4);
+}
+.pc-name   { font-size:.76rem; font-weight:500; flex:1; }
+.pc-balance{ font-size:.95rem; font-weight:500; color:var(--gold2); }
+.pc-pos    { font-size:.6rem; color:rgba(245,240,232,.38); margin-top:2px; }
+.pc-badge  { font-size:.6rem; margin-top:2px; }
+.pc-props  { display:flex; flex-wrap:wrap; gap:3px; margin-top:5px; }
+.pc-prop-dot { width:8px; height:8px; border-radius:50%; }
+
+/* ── BOARD WRAP ── */
+#board-wrap {
+  grid-column:2; grid-row:1/3;
+  display:flex; flex-direction:column; align-items:center; gap:12px;
+}
+
+/* ── BOARD ── */
+#board {
+  width:min(580px,100%); aspect-ratio:1;
+  display:grid;
+  grid-template-columns:80px repeat(9,1fr) 80px;
+  grid-template-rows:   80px repeat(9,1fr) 80px;
+  border:2.5px solid var(--gold); border-radius:4px;
+  overflow:hidden; background:var(--baize);
+  box-shadow:0 0 40px rgba(201,168,76,.14), 0 20px 60px rgba(0,0,0,.5);
+  position:relative;
+}
+.board-center {
+  grid-column:2/11; grid-row:2/11;
+  background:var(--baize);
+  display:flex; flex-direction:column;
+  align-items:center; justify-content:center; gap:4px;
+}
+.board-center h2 {
+  font-family:'Playfair Display',serif;
+  font-size:clamp(1.3rem,2.2vw,2.2rem); font-weight:900;
+  color:var(--gold); letter-spacing:.2em;
+  text-shadow:0 0 20px rgba(201,168,76,.5);
+}
+.board-center p { font-size:.46rem; color:var(--gold2); opacity:.45; letter-spacing:.3em; }
+
+/* ── TILE ── */
+.tile {
+  display:flex; flex-direction:column;
+  align-items:center; justify-content:flex-end;
+  padding:2px 1px 3px;
+  border:.5px solid rgba(201,168,76,.12);
+  background:rgba(26,74,46,.55);
+  position:relative; overflow:hidden;
+  transition:background .15s; cursor:default;
+  font-size:clamp(.32rem,.62vw,.5rem);
+  text-align:center; line-height:1.2;
+}
+.tile:hover { background:rgba(201,168,76,.06); }
+.tile.corner { background:rgba(17,24,39,.88); padding:4px; }
+.tile.corner .tile-name { font-size:clamp(.36rem,.65vw,.55rem); font-weight:500; }
+
+/* Color / owner band */
+.tile-band {
+  position:absolute; top:0; left:0; right:0; height:22%;
+  transition:background .4s;
+}
+.tile.bottom .tile-band { top:auto; bottom:0; }
+.tile.left   .tile-band { top:0; bottom:0; left:auto; width:22%; height:100%; right:0; }
+.tile.right  .tile-band { top:0; bottom:0; right:auto; width:22%; height:100%; left:0; }
+
+.tile-name  { color:var(--ivory); z-index:1; word-break:break-word; max-width:100%; }
+.tile-price { color:var(--gold2); font-size:clamp(.28rem,.5vw,.44rem); opacity:.8; z-index:1; }
+.tile-icon  { font-size:clamp(.55rem,.9vw,.85rem); z-index:1; }
+
+/* Owner ring on tile */
+.tile.owned-tile::after {
+  content:''; position:absolute; inset:0;
+  border:2px solid var(--owner-border, transparent);
+  border-radius:2px; pointer-events:none; opacity:.55; z-index:2;
+}
+
+/* Player tokens on tile */
+.tile-tokens {
+  position:absolute; bottom:2px; left:0; right:0;
+  display:flex; flex-wrap:wrap; justify-content:center; gap:1px; z-index:5;
+}
+.tile-token {
+  width:clamp(8px,1.4vw,13px); height:clamp(8px,1.4vw,13px);
+  border-radius:50%; border:1.5px solid rgba(255,255,255,.7);
+  box-shadow:0 1px 3px rgba(0,0,0,.7);
+  animation:popIn .3s cubic-bezier(.34,1.56,.64,1) both;
+  flex-shrink:0;
+}
+
+/* Tooltip */
+.tooltip {
+  display:none; position:absolute; z-index:50;
+  background:rgba(17,24,39,.98); border:1px solid var(--gold);
+  border-radius:var(--r); padding:9px 12px; min-width:130px;
+  font-size:.68rem; line-height:1.6; pointer-events:none;
+  box-shadow:0 8px 30px rgba(0,0,0,.6);
+  bottom:105%; left:50%; transform:translateX(-50%);
+  white-space:nowrap;
+}
+.tile:hover .tooltip { display:block; }
+
+/* ── CONTROLS ── */
+#controls {
+  background:rgba(17,24,39,.9);
+  border:1px solid var(--dim); border-radius:10px;
+  padding:16px 20px;
+  display:flex; gap:12px; align-items:center; flex-wrap:wrap;
+}
+#msg-box {
+  flex:1; min-width:180px; font-size:.76rem; line-height:1.5;
+  padding:9px 13px; background:rgba(255,255,255,.03);
+  border:1px solid var(--dim); border-radius:var(--r); min-height:50px;
+}
+#msg-label { font-size:.58rem; color:var(--gold); opacity:.7; letter-spacing:.15em; margin-bottom:2px; }
+.dice-wrap { display:flex; gap:6px; }
+.die {
+  width:34px; height:34px; background:var(--ivory);
+  border-radius:5px; display:flex; align-items:center; justify-content:center;
+  font-size:1.2rem; color:var(--navy); font-weight:700;
+  box-shadow:0 2px 8px rgba(0,0,0,.4); transition:all .2s;
+}
+.die.rolling { animation:diceRoll .4s ease both; }
+.action-btns { display:flex; gap:7px; flex-wrap:wrap; align-items:center; }
+
+/* ── LOG ── */
+#log-panel {
+  background:rgba(17,24,39,.88);
+  border:1px solid var(--dim); border-radius:10px; padding:13px;
+}
+#log-list {
+  list-style:none; max-height:320px; overflow-y:auto;
+  display:flex; flex-direction:column; gap:4px;
+  scrollbar-width:thin; scrollbar-color:var(--dim) transparent;
+}
+#log-list li {
+  font-size:.66rem; line-height:1.4; padding:5px 8px;
+  border-radius:4px; background:rgba(255,255,255,.02);
+  border-left:2px solid var(--dim); animation:fadeUp .3s ease both;
+}
+#log-list li.log-new { border-left-color:var(--gold); }
+
+/* ── DEAL MODAL ── */
+#deal-modal {
+  display:none; position:fixed; inset:0; z-index:80;
+  background:rgba(11,15,30,.88); backdrop-filter:blur(8px);
+  align-items:center; justify-content:center;
+}
+#deal-modal.show { display:flex; animation:fadeIn .3s ease; }
+.modal-box {
+  background:var(--navy2); border:1px solid var(--gold);
+  border-radius:12px; padding:32px; max-width:500px; width:90%;
+  box-shadow:0 0 60px rgba(201,168,76,.15);
+  animation:fadeUp .3s ease both;
+}
+.modal-box h3 {
+  font-family:'Playfair Display',serif; font-size:1.3rem;
+  color:var(--gold); margin-bottom:20px; letter-spacing:.08em;
+}
+.form-row { margin-bottom:14px; }
+.form-row label { font-size:.7rem; color:var(--gold2); opacity:.8; display:block; margin-bottom:5px; letter-spacing:.05em; }
+.form-row select, .form-row input[type=number], .form-row input[type=text] {
+  width:100%; background:rgba(255,255,255,.05);
+  border:1px solid rgba(201,168,76,.3); border-radius:var(--r);
+  color:var(--ivory); font-family:'DM Mono',monospace; font-size:.82rem;
+  padding:9px 12px; outline:none; transition:border-color .2s;
+}
+.form-row select:focus, .form-row input:focus { border-color:var(--gold); }
+.offer-toggle { display:flex; gap:10px; margin-bottom:14px; }
+.offer-toggle label {
+  flex:1; padding:9px; border:1px solid rgba(201,168,76,.25);
+  border-radius:var(--r); cursor:pointer; text-align:center;
+  font-size:.75rem; transition:all .2s; color:var(--gold2);
+}
+.offer-toggle input[type=radio] { display:none; }
+.offer-toggle input[type=radio]:checked + label {
+  background:rgba(201,168,76,.15); border-color:var(--gold); color:var(--gold);
+}
+.modal-actions { display:flex; gap:10px; margin-top:20px; justify-content:flex-end; }
+
+/* Deal notification banner */
+#deal-banner {
+  display:none; background:rgba(39,174,96,.12);
+  border:1px solid rgba(39,174,96,.4); border-radius:var(--r);
+  padding:12px 16px; margin-bottom:10px;
+  font-size:.78rem; line-height:1.5;
+}
+#deal-banner.show { display:block; animation:fadeUp .3s ease both; }
+.deal-banner-actions { display:flex; gap:8px; margin-top:8px; }
+
+/* ── WINNER ── */
+#winner-overlay {
+  display:none; position:fixed; inset:0; z-index:100;
+  background:rgba(11,15,30,.95); backdrop-filter:blur(8px);
+  align-items:center; justify-content:center; flex-direction:column; gap:18px;
+}
+#winner-overlay.show { display:flex; animation:fadeIn .5s ease; }
+#winner-overlay h2 {
+  font-family:'Playfair Display',serif;
+  font-size:clamp(2rem,5vw,3.8rem); color:var(--gold);
+  text-shadow:0 0 60px rgba(201,168,76,.6);
+  animation:pulse 1.5s ease infinite;
+}
+
+/* ── ANIMATIONS ── */
+@keyframes fadeUp  { from{opacity:0;transform:translateY(10px)} to{opacity:1;transform:translateY(0)} }
+@keyframes fadeIn  { from{opacity:0} to{opacity:1} }
+@keyframes popIn   { from{opacity:0;transform:scale(0)} to{opacity:1;transform:scale(1)} }
+@keyframes diceRoll{
+  0%{transform:rotate(0)scale(1)} 25%{transform:rotate(-15deg)scale(1.1)}
+  50%{transform:rotate(15deg)scale(.95)} 75%{transform:rotate(-8deg)scale(1.05)} 100%{transform:rotate(0)scale(1)}
+}
+@keyframes pulse {
+  0%,100%{text-shadow:0 0 40px rgba(201,168,76,.5)}
+  50%{text-shadow:0 0 80px rgba(201,168,76,.9),0 0 120px rgba(201,168,76,.4)}
+}
+
+/* ── RESPONSIVE ── */
+@media(max-width:900px){
+  #game.visible{grid-template-columns:1fr;grid-template-rows:auto}
+  #board-wrap{grid-column:1;grid-row:2}
+}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>RICHUP</h1>
+  <p>THE WORLD IS THE BOARD</p>
+</header>
+
+<!-- ══ LOBBY ══ -->
+<div id="lobby">
+  <h2>New Game</h2>
+  <div id="player-inputs"></div>
+  <p class="lobby-hint">2–8 players · Leave a name blank to skip that slot</p>
+  <div class="lobby-actions">
+    <button class="btn btn-gold" onclick="startGame()">▶ Start Game</button>
+    <button class="btn btn-outline" id="add-btn" onclick="addPlayerRow()">+ Add Player</button>
+  </div>
+</div>
+
+<!-- ══ GAME ══ -->
+<div id="game">
+
+  <!-- Left panel: players 1–half -->
+  <div class="player-panel" id="panel-left">
+    <div class="panel-title">Players</div>
+    <div id="cards-left"></div>
+  </div>
+
+  <!-- Center: board + controls -->
+  <div id="board-wrap">
+    <div id="board">
+      <div class="board-center">
+        <h2>RICHUP</h2>
+        <p>THE WORLD IS THE BOARD</p>
+      </div>
+    </div>
+
+    <!-- Deal notification (shown to recipient) -->
+    <div id="deal-banner">
+      <div id="deal-banner-text"></div>
+      <div class="deal-banner-actions">
+        <button class="btn btn-green" onclick="sendAction('acceptDeal')">✔ Accept</button>
+        <button class="btn btn-danger" onclick="sendAction('rejectDeal')">✘ Reject</button>
+      </div>
+    </div>
+
+    <!-- Controls -->
+    <div id="controls">
+      <div id="msg-box">
+        <div id="msg-label">STATUS</div>
+        <div id="status-text">Waiting…</div>
+      </div>
+      <div class="dice-wrap">
+        <div class="die" id="die1">-</div>
+        <div class="die" id="die2">-</div>
+      </div>
+      <div class="action-btns" id="action-btns">
+        <button class="btn btn-gold"    id="btn-roll"      onclick="sendAction('rollDice')">🎲 Roll</button>
+        <button class="btn btn-gold"    id="btn-buy"       onclick="sendAction('buyProperty')" style="display:none">💰 Buy</button>
+        <button class="btn btn-outline" id="btn-skip"      onclick="sendAction('skipBuy')"     style="display:none">Skip</button>
+        <button class="btn btn-danger"  id="btn-jail-pay"  onclick="sendAction('payJailFine')" style="display:none">💸 Pay $50</button>
+        <button class="btn btn-outline" id="btn-jail-roll" onclick="sendAction('rollForDoubles')" style="display:none">🎲 Roll Doubles</button>
+        <button class="btn btn-outline" id="btn-deal"      onclick="openDealModal()" style="display:none">💼 Deal</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right panel: players half–end + log -->
+  <div style="display:flex;flex-direction:column;gap:14px;">
+    <div class="player-panel" id="panel-right">
+      <div class="panel-title">Players</div>
+      <div id="cards-right"></div>
+    </div>
+    <div id="log-panel">
+      <div class="panel-title">Event Log</div>
+      <ul id="log-list"></ul>
+    </div>
+  </div>
+</div>
+
+<!-- ══ DEAL MODAL ══ -->
+<div id="deal-modal">
+  <div class="modal-box">
+    <h3>💼 Propose a Deal</h3>
+
+    <div class="form-row">
+      <label>YOU ARE</label>
+      <select id="deal-proposer"></select>
+    </div>
+    <div class="form-row">
+      <label>SEND TO</label>
+      <select id="deal-recipient"></select>
+    </div>
+    <div class="form-row">
+      <label>YOU WANT</label>
+      <select id="deal-wanted"></select>
+    </div>
+
+    <div class="form-row">
+      <label>YOU OFFER</label>
+      <div class="offer-toggle">
+        <input type="radio" name="offer-type" id="ot-prop" value="property" checked>
+        <label for="ot-prop">A Property</label>
+        <input type="radio" name="offer-type" id="ot-cash" value="cash">
+        <label for="ot-cash">Cash</label>
+      </div>
+    </div>
+
+    <div class="form-row" id="offer-prop-row">
+      <label>WHICH PROPERTY</label>
+      <select id="deal-offered-prop"></select>
+    </div>
+    <div class="form-row" id="offer-cash-row" style="display:none">
+      <label>AMOUNT ($)</label>
+      <input type="number" id="deal-offered-cash" min="1" placeholder="e.g. 150"/>
+    </div>
+
+    <div class="modal-actions">
+      <button class="btn btn-outline" onclick="closeDealModal()">Cancel</button>
+      <button class="btn btn-gold"    onclick="submitDeal()">Send Offer →</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══ WINNER ══ -->
+<div id="winner-overlay">
+  <div style="font-size:3.5rem">🏆</div>
+  <h2 id="winner-name"></h2>
+  <p style="opacity:.65">has conquered the world!</p>
+  <button class="btn btn-gold" onclick="location.reload()">Play Again</button>
+</div>
+
+<script>
+// ─── CONFIG ───────────────────────────────────────────────────────────────
+const WS_URL = 'http://localhost:8080/ws';
+const SUB    = '/topic/game';
+const APP    = '/app/';
+
+const PLAYER_COLORS = [
+  '#e74c3c','#2980b9','#27ae60','#f39c12',
+  '#8e44ad','#16a085','#d35400','#2c3e50'
+];
+
+// Color group → CSS color (for the property-group band)
+const GROUP_COLOR = {
+  brown:'#8B4513', light:'#ADD8E6', pink:'#FF69B4',
+  orange:'#FFA500', red:'#e74c3c', yellow:'#FFD700',
+  green:'#27ae60', blue:'#2980b9',
+};
+
+let stompClient = null;
+let gameState   = null;
+let boardBuilt  = false;
+
+// ─── LOBBY ────────────────────────────────────────────────────────────────
+let rowCount = 0;
+function addPlayerRow() {
+  if (rowCount >= 8) return;
+  const i = rowCount++;
+  const wrap = document.getElementById('player-inputs');
+  const row  = document.createElement('div');
+  row.className = 'player-row';
+  row.innerHTML = `
+    <span class="color-dot" style="background:${PLAYER_COLORS[i]}"></span>
+    <input type="text" placeholder="Player ${i+1}" id="pname-${i}" maxlength="14"/>`;
+  wrap.appendChild(row);
+  if (rowCount >= 8) document.getElementById('add-btn').disabled = true;
+}
+addPlayerRow(); addPlayerRow(); // seed with 2 rows
+
+function startGame() {
+  const names = [];
+  for (let i = 0; i < rowCount; i++) {
+    const v = document.getElementById('pname-'+i)?.value.trim();
+    if (v) names.push(v);
+  }
+  if (names.length < 2) { alert('Enter at least 2 player names!'); return; }
+  connectWS(() => {
+    send('startGame', { players: names });
+    document.getElementById('lobby').style.display = 'none';
+    document.getElementById('game').classList.add('visible');
+  });
+}
+
+// ─── WEBSOCKET ────────────────────────────────────────────────────────────
+function connectWS(onReady) {
+  const sock = new SockJS(WS_URL);
+  stompClient = Stomp.over(sock);
+  stompClient.debug = null;
+  stompClient.connect({}, () => {
+    stompClient.subscribe(SUB, frame => applyState(JSON.parse(frame.body)));
+    onReady();
+  }, () => alert('Cannot connect to server at ' + WS_URL + '.\nMake sure Spring Boot is running!'));
+}
+function send(action, body) {
+  if (stompClient?.connected) stompClient.send(APP + action, {}, JSON.stringify(body || {}));
+}
+function sendAction(action) { send(action); }
+
+// ─── BOARD BUILD ──────────────────────────────────────────────────────────
+function buildBoard(boardData) {
+  if (boardBuilt) return;
+  boardBuilt = true;
+  const board = document.getElementById('board');
+
+  boardData.forEach((tile, idx) => {
+    const el = document.createElement('div');
+    el.className = 'tile';
+    el.id = 'tile-' + idx;
+
+    // Grid placement
+    let col, row, side;
+    if      (idx === 0)  { col=11; row=11; side='corner'; }
+    else if (idx < 10)   { col=11-idx; row=11; side='bottom'; }
+    else if (idx === 10) { col=1;  row=11; side='corner'; }
+    else if (idx < 20)   { col=1;  row=11-(idx-10); side='left'; }
+    else if (idx === 20) { col=1;  row=1;  side='corner'; }
+    else if (idx < 30)   { col=1+(idx-20); row=1; side='top'; }
+    else if (idx === 30) { col=11; row=1;  side='corner'; }
+    else                 { col=11; row=1+(idx-30); side='right'; }
+
+    el.style.gridColumn = col;
+    el.style.gridRow    = row;
+    el.classList.add(side === 'corner' ? 'corner' : side);
+
+    // Color band (group color by default; replaced by owner color on purchase)
+    const band = document.createElement('div');
+    band.className = 'tile-band';
+    band.id = 'band-' + idx;
+    if (tile.colorGroup && GROUP_COLOR[tile.colorGroup]) {
+      band.style.background = GROUP_COLOR[tile.colorGroup];
+    } else {
+      band.style.display = 'none';
+    }
+    el.appendChild(band);
+
+    // Icon
+    let icon = '';
+    if (tile.type === 'railroad') icon = '🚂';
+    else if (tile.type === 'utility') icon = tile.name.includes('Electric') ? '⚡' : '💧';
+    else if (tile.type === 'tax')     icon = '💸';
+    else if (tile.type === 'special') {
+      const si = { GO:'🏁','Visiting Jail':'⛓️','Free Parking':'🅿️','Go To Jail':'🚔',
+                   Chance:'❓','Community Chest':'📦' };
+      icon = si[tile.name] || '⭐';
+    }
+    if (icon) {
+      const ic = document.createElement('div');
+      ic.className = 'tile-icon'; ic.textContent = icon; el.appendChild(ic);
+    }
+
+    // Name + price
+    const nm = document.createElement('div');
+    nm.className = 'tile-name'; nm.textContent = tile.name; el.appendChild(nm);
+    if (tile.price > 0) {
+      const pr = document.createElement('div');
+      pr.className = 'tile-price'; pr.textContent = '$' + tile.price; el.appendChild(pr);
+    }
+
+    // Token container
+    const tc = document.createElement('div');
+    tc.className = 'tile-tokens'; tc.id = 'tokens-' + idx; el.appendChild(tc);
+
+    // Tooltip
+    const tip = document.createElement('div');
+    tip.className = 'tooltip'; tip.id = 'tip-' + idx; el.appendChild(tip);
+
+    board.appendChild(el);
+  });
+}
+
+// ─── STATE RENDERER ───────────────────────────────────────────────────────
+function applyState(state) {
+  gameState = state;
+  if (state.board) buildBoard(state.board);
+
+  // Status message
+  document.getElementById('status-text').textContent = state.message || '';
+  addLog(state.message);
+
+  // Dice animation
+  const m = state.message?.match(/rolled (\d)\+(\d)/);
+  if (m) {
+    const d1 = document.getElementById('die1');
+    const d2 = document.getElementById('die2');
+    d1.textContent = m[1]; d2.textContent = m[2];
+    d1.classList.remove('rolling'); d2.classList.remove('rolling');
+    void d1.offsetWidth;
+    d1.classList.add('rolling'); d2.classList.add('rolling');
+  }
+
+  // Button visibility
+  const ab = state.awaitingBuyDecision;
+  const aj = state.awaitingJailDecision;
+  const ad = state.awaitingDealResponse;
+  show('btn-roll',      !ab && !aj && !state.gameOver);
+  show('btn-buy',       ab);
+  show('btn-skip',      ab);
+  show('btn-jail-pay',  aj);
+  show('btn-jail-roll', aj);
+  show('btn-deal',      !ab && !aj && !state.gameOver && (state.players?.length > 1));
+
+  // Deal banner (shown to everyone when a deal is pending)
+  const banner = document.getElementById('deal-banner');
+  if (ad) {
+    const offer = state.dealOfferedPropertyName
+      ? state.dealOfferedPropertyName
+      : '$' + state.dealOfferedCash;
+    document.getElementById('deal-banner-text').innerHTML =
+      `<strong style="color:var(--gold)">💼 DEAL OFFER</strong><br>
+       <strong>${state.dealProposerName}</strong> offers <em>${offer}</em>
+       for <strong>${state.dealWantedPropertyName}</strong>
+       from <strong>${state.dealRecipientName}</strong>`;
+    banner.classList.add('show');
+  } else {
+    banner.classList.remove('show');
+  }
+
+  // Clear board tokens
+  document.querySelectorAll('.tile-tokens').forEach(el => el.innerHTML = '');
+
+  // Update tiles: paint with owner color, place player tokens
+  if (state.board) {
+    state.board.forEach((tile, idx) => {
+      const band = document.getElementById('band-' + idx);
+      if (band) {
+        if (tile.ownerColor) {
+          // Paint with owner's player color
+          band.style.background = tile.ownerColor;
+          band.style.display = '';
+          band.style.opacity = '0.85';
+        } else if (tile.colorGroup && GROUP_COLOR[tile.colorGroup]) {
+          // Restore group color if unowned
+          band.style.background = GROUP_COLOR[tile.colorGroup];
+          band.style.display = '';
+          band.style.opacity = '1';
+        }
+      }
+
+      // Owner border ring
+      const el = document.getElementById('tile-' + idx);
+      if (el) {
+        el.classList.toggle('owned-tile', !!tile.ownerColor);
+        el.style.setProperty('--owner-border', tile.ownerColor || 'transparent');
+
+        // Tooltip
+        const tip = document.getElementById('tip-' + idx);
+        if (tip) {
+          let html = `<strong style="color:var(--gold)">${tile.name}</strong><br>`;
+          if (tile.price > 0)   html += `Price: $${tile.price}<br>`;
+          if (tile.rent > 0)    html += `Rent: $${tile.rent}<br>`;
+          if (tile.ownerName)   html += `<span style="color:${tile.ownerColor}">● ${tile.ownerName}</span>`;
+          else if (tile.type !== 'special' && tile.type !== 'tax') html += `<span style="opacity:.5">Unowned</span>`;
+          tip.innerHTML = html;
+        }
+      }
+    });
+  }
+
+  // Place player tokens on their tiles
+  if (state.players) {
+    state.players.forEach(p => {
+      if (!p.bankrupt) {
+        const tc = document.getElementById('tokens-' + p.position);
+        if (tc) {
+          const dot = document.createElement('div');
+          dot.className = 'tile-token';
+          dot.style.background = p.color;
+          dot.title = p.name;
+          tc.appendChild(dot);
+        }
+      }
+    });
+  }
+
+  // Player cards
+  renderPlayers(state);
+
+  // Winner
+  if (state.gameOver && state.winner) {
+    document.getElementById('winner-name').textContent = state.winner;
+    document.getElementById('winner-overlay').classList.add('show');
+  }
+}
+
+function renderPlayers(state) {
+  const left  = document.getElementById('cards-left');
+  const right = document.getElementById('cards-right');
+  left.innerHTML = ''; right.innerHTML = '';
+  if (!state.players) return;
+
+  const half = Math.ceil(state.players.length / 2);
+  state.players.forEach((p, i) => {
+    const active = p.name === state.currentPlayerName;
+    const card   = document.createElement('div');
+    card.className = 'player-card' + (active ? ' active' : '') + (p.bankrupt ? ' bankrupt' : '');
+    card.onclick = () => openDealModalFor(p.name);
+
+    // Property dots — colored by owner color (player's own color)
+    let dots = '';
+    if (p.ownedProperties?.length) {
+      p.ownedProperties.forEach(() => {
+        dots += `<span class="pc-prop-dot" style="background:${p.color}"></span>`;
+      });
+    }
+
+    // Position name
+    const posName = state.board ? (state.board[p.position]?.name || '') : '';
+
+    card.innerHTML = `
+      <div class="pc-top">
+        <div class="pc-avatar" style="background:${p.color}">${p.name[0].toUpperCase()}</div>
+        <div class="pc-name">${active ? '▶ ' : ''}${p.name}</div>
+      </div>
+      <div class="pc-balance">$${p.balance.toLocaleString()}</div>
+      <div class="pc-pos">${posName}</div>
+      ${p.inJail   ? '<div class="pc-badge" style="color:#e74c3c">⛓️ In Jail</div>' : ''}
+      ${p.bankrupt ? '<div class="pc-badge" style="color:#7f8c8d">💀 Bankrupt</div>' : ''}
+      <div class="pc-props">${dots}</div>`;
+
+    if (i < half) left.appendChild(card);
+    else          right.appendChild(card);
+  });
+}
+
+// ─── DEAL MODAL ───────────────────────────────────────────────────────────
+function openDealModal()          { openDealModalFor(null); }
+function openDealModalFor(target) {
+  if (!gameState?.players) return;
+  const players = gameState.players.filter(p => !p.bankrupt);
+
+  // Proposer dropdown
+  const propSel = document.getElementById('deal-proposer');
+  propSel.innerHTML = players.map(p =>
+    `<option value="${p.name}">${p.name}</option>`).join('');
+
+  // Recipient dropdown
+  const recSel = document.getElementById('deal-recipient');
+  recSel.innerHTML = players.map(p =>
+    `<option value="${p.name}" ${p.name === target ? 'selected' : ''}>${p.name}</option>`).join('');
+
+  updateDealDropdowns();
+
+  // Offer type toggle
+  document.querySelectorAll('input[name=offer-type]').forEach(r => {
+    r.onchange = () => {
+      const cash = r.value === 'cash';
+      document.getElementById('offer-prop-row').style.display = cash ? 'none' : '';
+      document.getElementById('offer-cash-row').style.display = cash ? '' : 'none';
+    };
+  });
+  propSel.onchange = recSel.onchange = updateDealDropdowns;
+
+  document.getElementById('deal-modal').classList.add('show');
+}
+
+function updateDealDropdowns() {
+  if (!gameState?.players || !gameState?.board) return;
+  const proposerName   = document.getElementById('deal-proposer').value;
+  const recipientName  = document.getElementById('deal-recipient').value;
+  const proposer  = gameState.players.find(p => p.name === proposerName);
+  const recipient = gameState.players.find(p => p.name === recipientName);
+
+  // What proposer can offer
+  const offSel = document.getElementById('deal-offered-prop');
+  const proposerProps = proposer?.ownedProperties || [];
+  offSel.innerHTML = proposerProps.length
+    ? proposerProps.map(n => `<option value="${n}">${n}</option>`).join('')
+    : '<option value="">— No properties —</option>';
+
+  // What recipient owns (what proposer wants)
+  const wantSel = document.getElementById('deal-wanted');
+  const recipientProps = recipient?.ownedProperties || [];
+  wantSel.innerHTML = recipientProps.length
+    ? recipientProps.map(n => `<option value="${n}">${n}</option>`).join('')
+    : '<option value="">— No properties —</option>';
+}
+
+function closeDealModal() {
+  document.getElementById('deal-modal').classList.remove('show');
+}
+
+function submitDeal() {
+  const proposer  = document.getElementById('deal-proposer').value;
+  const recipient = document.getElementById('deal-recipient').value;
+  const wantedProp= document.getElementById('deal-wanted').value;
+  const offerType = document.querySelector('input[name=offer-type]:checked').value;
+
+  if (proposer === recipient) { alert('Proposer and recipient must be different players.'); return; }
+  if (!wantedProp) { alert('Recipient has no properties to trade.'); return; }
+
+  const body = { proposer, recipient, wantedProperty: wantedProp };
+  if (offerType === 'property') {
+    const op = document.getElementById('deal-offered-prop').value;
+    if (!op) { alert('You have no properties to offer.'); return; }
+    body.offeredProperty = op;
+  } else {
+    const cash = parseInt(document.getElementById('deal-offered-cash').value);
+    if (!cash || cash <= 0) { alert('Enter a valid cash amount.'); return; }
+    body.offeredCash = cash;
+  }
+
+  send('proposeDeal', body);
+  closeDealModal();
+}
+
+// ─── HELPERS ──────────────────────────────────────────────────────────────
+function show(id, visible) {
+  const el = document.getElementById(id);
+  if (el) el.style.display = visible ? 'inline-block' : 'none';
+}
+
+function addLog(msg) {
+  if (!msg) return;
+  const list = document.getElementById('log-list');
+  const li   = document.createElement('li');
+  li.textContent = msg; li.className = 'log-new';
+  list.prepend(li);
+  setTimeout(() => li.classList.remove('log-new'), 1200);
+  while (list.children.length > 60) list.removeChild(list.lastChild);
+}
+</script>
+</body>
+</html>
